@@ -3,6 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../core/config.dart';
+import '../core/salon/salon_config.dart';
+import '../core/salon/salon_logo_image.dart';
+import '../core/salon/salon_provider.dart';
 import '../features/appointments/reminders.dart';
 import '../features/update/update_gate.dart';
 import '../services/providers.dart';
@@ -16,7 +20,13 @@ class _NavItem {
   final String label;
   final bool adminOnly; // Da li je vidljiva samo administratoru.
 
-  const _NavItem(this.route, this.icon, this.label, {this.adminOnly = false});
+  /// Ako je zadato, stavka se vidi SAMO ako salon ima uključenu tu funkciju
+  /// (feature flag sa servera). Ako je null → stavka je „osnovna" i uvijek se
+  /// vidi (uz eventualno ograničenje po ulozi [adminOnly]).
+  final String? feature;
+
+  const _NavItem(this.route, this.icon, this.label,
+      {this.adminOnly = false, this.feature});
 }
 
 /// Sve stavke menija. Redoslijed = redoslijed u meniju.
@@ -25,19 +35,24 @@ const _allItems = <_NavItem>[
   _NavItem(Routes.appointments, Icons.event_outlined, 'Termini'),
   _NavItem(Routes.customers, Icons.people_outline, 'Klijenti'),
   // „Preparati" objedinjuje: Nabavka, Proizvodi, Prodaja, Dobavljači (+ Stanje).
-  _NavItem(Routes.preparati, Icons.inventory_2_outlined, 'Preparati'),
+  _NavItem(Routes.preparati, Icons.inventory_2_outlined, 'Preparati',
+      feature: 'inventory'),
   _NavItem(Routes.employees, Icons.badge_outlined, 'Zaposleni', adminOnly: true),
   _NavItem(Routes.services, Icons.content_cut, 'Usluge', adminOnly: true),
   // Radno vrijeme, Šabloni smjena i Dodjela smjena: zaposleni ih vidi u režimu
   // „samo pregled" (bez izmjena) — zato NISU više adminOnly.
-  _NavItem(Routes.workingHours, Icons.access_time, 'Radno vrijeme'),
-  _NavItem(Routes.shiftTemplates, Icons.calendar_view_week, 'Šabloni smjena'),
+  _NavItem(Routes.workingHours, Icons.access_time, 'Radno vrijeme',
+      feature: 'workingHours'),
+  _NavItem(Routes.shiftTemplates, Icons.calendar_view_week, 'Šabloni smjena',
+      feature: 'shiftTemplates'),
   _NavItem(Routes.shiftAssignments, Icons.assignment_ind_outlined,
-      'Dodjela smjena'),
+      'Dodjela smjena',
+      feature: 'assignments'),
   _NavItem(Routes.suspicious, Icons.report_gmailerrorred_outlined,
       'Sumnjivi termini',
       adminOnly: true),
-  _NavItem(Routes.reports, Icons.bar_chart_outlined, 'Izvještaji', adminOnly: true),
+  _NavItem(Routes.reports, Icons.bar_chart_outlined, 'Izvještaji',
+      adminOnly: true, feature: 'reports'),
   // „Bakšiš" vidi svako (zaposleni vidi/unosi samo svoje — backend to čuva).
   _NavItem(Routes.tips, Icons.savings_outlined, 'Bakšiš'),
 ];
@@ -74,10 +89,21 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
+    final salon = ref.watch(salonConfigProvider).config;
 
-    // Filtriramo meni prema ulozi (role-based navigacija).
+    // Da li je stavka dozvoljena po feature-flag-u salona.
+    // Operater (SUPER_SUPER_ADMIN) uvijek vidi sve — da može da administrira
+    // bilo koji salon koji impersonira.
+    bool featureAllowed(_NavItem item) {
+      if (item.feature == null) return true;
+      if (auth.isSuperSuperAdmin) return true;
+      return salon?.has(item.feature!) ?? true;
+    }
+
+    // Filtriramo meni prema ulozi (role-based) I prema funkcijama salona.
     final items = _allItems
-        .where((item) => !item.adminOnly || auth.isAdmin)
+        .where((item) =>
+            (!item.adminOnly || auth.isAdmin) && featureAllowed(item))
         .toList();
 
     // Pronađi koja je stavka trenutno aktivna (na osnovu putanje u URL-u).
@@ -118,12 +144,42 @@ class AppShell extends ConsumerWidget {
       onPressed: () => ref.read(authControllerProvider).logout(),
     );
 
+    // Ručna provjera ažuriranja — pouzdano dugme (za slučaj da se automatska
+    // provjera pri prijavi ne pokrene, npr. kad OS drži aplikaciju u pozadini).
+    final updateCheckButton = IconButton(
+      tooltip: 'Provjeri ažuriranje',
+      icon: const Icon(Icons.system_update),
+      onPressed: () => _showUpdateCheck(context),
+    );
+
+    // ⭳ dugme prikazujemo SAMO u TEST (dev) buildu — u produkciji app bar
+    // ostaje čist (kao i crvena TEST traka, koja je isto vezana za isDev).
+    final appBarActions = <Widget>[
+      if (AppConfig.isDev) updateCheckButton,
+      logoutButton,
+    ];
+
+    // Sadržaj + blijedi logo (watermark) IZA njega. Pošto je ovo `body` unutar
+    // AppShell-a (desno od bočnog menija, ispod app bara), watermark se centrira
+    // u DOSTUPNOM prostoru sadržaja — a ne preko cijelog ekrana.
     // U „support modu" (SUPER_SUPER_ADMIN impersonira salon) iznad sadržaja
     // stoji jasno obojen baner sa nazivom salona i akcijama.
-    Widget mainBody = RemindersController(child: child);
+    Widget mainBody = Stack(
+      children: [
+        const Positioned.fill(child: IgnorePointer(child: _WatermarkLogo())),
+        RemindersController(child: child),
+      ],
+    );
     if (auth.impersonating) {
       mainBody = Column(
         children: [const _SupportBanner(), Expanded(child: mainBody)],
+      );
+    }
+    // TEST okruženje (dev build) → jasna crvena traka na samom vrhu, da se
+    // test aplikacija nikad ne pobrka sa produkcijom.
+    if (AppConfig.isDev) {
+      mainBody = Column(
+        children: [const _TestBanner(), Expanded(child: mainBody)],
       );
     }
 
@@ -176,7 +232,7 @@ class AppShell extends ConsumerWidget {
               child: Scaffold(
                 appBar: AppBar(
                   title: Text(titleText),
-                  actions: [logoutButton],
+                  actions: appBarActions,
                 ),
                 body: mainBody,
               ),
@@ -190,16 +246,17 @@ class AppShell extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(titleText),
-        actions: [logoutButton],
+        actions: appBarActions,
       ),
       drawer: NavigationDrawer(
         selectedIndex: selectedIndex,
         onDestinationSelected: onSelect,
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(28, 24, 16, 12),
-            child: Text('Salon Menadžment',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 24, 16, 12),
+            child: Text(salon?.name ?? 'Salon Menadžment',
+                style: const TextStyle(
+                    fontSize: 18, fontWeight: FontWeight.bold)),
           ),
           for (final item in items)
             NavigationDrawerDestination(
@@ -209,6 +266,188 @@ class AppShell extends ConsumerWidget {
         ],
       ),
       body: mainBody,
+    );
+  }
+}
+
+/// Ručna provjera ažuriranja (dugme u gornjoj traci).
+///
+/// Prozor iskoči ODMAH i vrti spinner dok provjera (sa timeout-om) ne završi:
+///  - ima nadogradnje  → dugme „Ažuriraj sada" pokreće standardni tok,
+///  - nema / greška     → u TEST buildu ispiše punu dijagnostiku (tačan razlog),
+///                        u produkciji samo poruku „Imate najnoviju verziju".
+/// Dugmad su `TextButton` (ne `FilledButton`) zbog globalne teme dugmadi.
+void _showUpdateCheck(BuildContext context) {
+  showDialog<void>(
+    context: context,
+    useRootNavigator: true,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Provjera ažuriranja'),
+      content: FutureBuilder<UpdateInfo?>(
+        future: checkForUpdate(),
+        builder: (c, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const SizedBox(
+              height: 90,
+              child: Center(child: CircularProgressIndicator()),
+            );
+          }
+          final info = snap.data;
+          if (info != null) {
+            // Ima nadogradnje → ponudi „Ažuriraj sada".
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Dostupna je nova verzija ${info.latestVersion}.'),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      showUpdateDialog(context, info);
+                    },
+                    child: const Text('Ažuriraj sada'),
+                  ),
+                ),
+              ],
+            );
+          }
+          // Nema nadogradnje (ili greška).
+          if (AppConfig.isDev) {
+            // TEST build → puna dijagnostika (zašto nema prompta).
+            return FutureBuilder<String>(
+              future: updateDiagnosticReport(),
+              builder: (c2, s2) {
+                if (s2.connectionState != ConnectionState.done) {
+                  return const SizedBox(
+                    height: 90,
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                return SingleChildScrollView(
+                  child: SelectableText(s2.data ?? 'nema podataka'),
+                );
+              },
+            );
+          }
+          return const Text('Imate najnoviju verziju.');
+        },
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Zatvori'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Blijedi logo (watermark) koji stoji IZA sadržaja stranica.
+///
+/// Centriran je u prostoru u kojem se nalazi — u AppShell-u to je oblast
+/// SADRŽAJA (desno od bočnog menija, ispod app bara), pa djeluje uravnoteženo
+/// bez obzira na meni i eventualne header/footer trake.
+class _WatermarkLogo extends ConsumerWidget {
+  const _WatermarkLogo();
+
+  /// Vidljivost (0.0–1.0). Veći broj = jače vidljiv logo.
+  /// Podesi po ukusu: 0.06 = jedva vidljiv, 0.18 = izraženiji.
+  static const double _opacity = 0.12;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Watermark koristi logo aktivnog salona (keš → mreža → rezervni).
+    final salon = ref.watch(salonConfigProvider).config;
+    return Center(
+      child: FractionallySizedBox(
+        widthFactor: 0.55, // 55% širine dostupnog prostora
+        child: Opacity(
+          opacity: _opacity,
+          child: salonLogoImage(
+            salon?.logoCachePath,
+            salon?.logoUrl,
+            fit: BoxFit.contain,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Crvena traka koja se vidi SAMO u TEST (dev) buildu.
+///
+/// Svrha: da na prvi pogled znaš da radiš u test aplikaciji (dev backend,
+/// zasebna baza) — a ne u produkciji sa pravim podacima salona.
+class _TestBanner extends StatelessWidget {
+  const _TestBanner();
+
+  /// Dodir na traku → prozor iskoči ODMAH (dokaz da dodir radi), pa unutra
+  /// vrti spinner dok svježa provjera ne završi (ima timeout, ne visi vječno).
+  /// (Privremena dijagnostika dok tražimo zašto se update ne pojavljuje.)
+  void _showDiagnostics(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Dijagnostika nadogradnje'),
+        content: FutureBuilder<String>(
+          future: updateDiagnosticReport(),
+          builder: (c, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const SizedBox(
+                height: 90,
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            return SingleChildScrollView(
+              child: SelectableText(snap.data ?? 'nema podataka'),
+            );
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Zatvori'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.red.shade700,
+      child: InkWell(
+        onTap: () => _showDiagnostics(context),
+        child: const SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.science_outlined, size: 16, color: Colors.white),
+                SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'TEST — dodirni za dijagnostiku nadogradnje',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -35,6 +35,36 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    // ========================================================================
+    //  FLAVORI (varijante iste aplikacije): "prod" (produkcija) i "dev" (test).
+    // ------------------------------------------------------------------------
+    //  - prod: zadržava originalni applicationId i ime → prava aplikacija.
+    //  - dev : dobija sufiks ".dev" na applicationId → instalira se PORED
+    //          produkcije (Android ih vidi kao dvije različite aplikacije),
+    //          i drugačije ime "BarberSS TEST" ispod ikone.
+    //
+    //  Uz flavor se OBAVEZNO šalje i backend okruženje preko --dart-define:
+    //     prod:  flutter build apk --release --flavor prod --dart-define=APP_ENV=prod
+    //     dev :  flutter build apk --release --flavor dev  --dart-define=APP_ENV=dev
+    //
+    //  (Ime app-a se čita iz manifesta preko ${appName} — vidi AndroidManifest.xml.)
+    // ========================================================================
+    flavorDimensions += "okruzenje"
+    productFlavors {
+        create("prod") {
+            dimension = "okruzenje"
+            manifestPlaceholders["appName"] = "BarberSS"
+        }
+        create("dev") {
+            dimension = "okruzenje"
+            applicationIdSuffix = ".dev"
+            // NAPOMENA: NE dodajemo versionNameSuffix ("-dev") — provjera
+            // nadogradnje poredi verzije kao brojeve ("1.8.6"), pa bi je sufiks
+            // pokvario. Test se ionako prepoznaje po imenu i crvenoj TEST traci.
+            manifestPlaceholders["appName"] = "BarberSS TEST"
+        }
+    }
 }
 
 kotlin {

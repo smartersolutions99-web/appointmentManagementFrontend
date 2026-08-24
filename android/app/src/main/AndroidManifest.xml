@@ -14,7 +14,7 @@
     <!-- Instalacija preuzetog APK-a (nadogradnja aplikacije unutar aplikacije). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
-        android:label="BarberSS"
+        android:label="${appName}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

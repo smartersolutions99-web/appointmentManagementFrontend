@@ -41,8 +41,9 @@ class SuspiciousScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(suspiciousProvider);
     final gap = ref.watch(suspiciousMinGapProvider);
-    final nameById = {
-      for (final e in ref.watch(employeesProvider).valueOrNull ?? const [])
+    final nameById = <int?, String?>{
+      for (final e
+          in ref.watch(employeesProvider).valueOrNull ?? const <EmployeeResponse>[])
         e.id: e.name
     };
 
@@ -100,6 +101,7 @@ class SuspiciousScreen extends ConsumerWidget {
                   itemBuilder: (context, i) => _SuspiciousCard(
                     appt: items[i],
                     barberName: nameById[items[i].employeeId],
+                    storedByLabel: _accountLabel(items[i], nameById),
                     onResolve: () => _resolve(context, ref, items[i]),
                   ),
                 );
@@ -112,14 +114,26 @@ class SuspiciousScreen extends ConsumerWidget {
   }
 }
 
+/// Naziv naloga koji je ZAKAZAO (sačuvao) termin: ime zaposlenog iz `storedById`,
+/// a ako nije u listi zaposlenih (npr. skriveni support nalog) → „Nalog #id".
+String? _accountLabel(AppointmentResponse a, Map<int?, String?> nameById) {
+  final id = a.storedById;
+  if (id == null) return null;
+  final name = nameById[id];
+  if (name != null && name.trim().isNotEmpty) return name;
+  return 'Nalog #$id';
+}
+
 class _SuspiciousCard extends StatelessWidget {
   final AppointmentResponse appt;
   final String? barberName;
+  final String? storedByLabel; // nalog sa kojeg je termin zakazan
   final VoidCallback onResolve;
 
   const _SuspiciousCard({
     required this.appt,
     required this.barberName,
+    required this.storedByLabel,
     required this.onResolve,
   });
 
@@ -168,6 +182,8 @@ class _SuspiciousCard extends StatelessWidget {
                 start != null ? Format.dateTime(start) : '—'),
             _row(theme, Icons.schedule, 'Zakazan',
                 booked != null ? Format.dateTime(booked) : '—'),
+            _row(theme, Icons.account_circle_outlined, 'Zakazao',
+                storedByLabel ?? '—'),
             if (gapLabel.isNotEmpty) ...[
               const SizedBox(height: 6),
               Container(

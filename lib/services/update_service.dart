@@ -78,7 +78,13 @@ Future<UpdateInfo?> checkForUpdate() async {
   try {
     // Dohvati manifest (bez našeg auth-tokena — to je javni fajl na GitHub-u).
     // Dodajemo `?t=...` da zaobiđemo keširanje i uvijek dobijemo svjež fajl.
-    final dio = Dio();
+    // VAŽNO: timeout — bez njega se zahtjev na nekim mrežama (npr. mobilna
+    // podatkovna) može „zaglaviti" i provjera nikad ne završi (pa nema prompta).
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 10),
+      sendTimeout: const Duration(seconds: 10),
+    ));
     final url =
         '${AppConfig.updateManifestUrl}?t=${DateTime.now().millisecondsSinceEpoch}';
     final res = await dio.get<String>(
@@ -116,6 +122,64 @@ Future<UpdateInfo?> checkForUpdate() async {
   } catch (_) {
     return null; // bilo kakva greška → tiho odustani, ne diraj korisnika
   }
+}
+
+/// DIJAGNOSTIKA (samo za test build) — vraća detaljan izvještaj o tome što
+/// provjera nadogradnje vidi: koje okruženje, koji manifest, koja verzija je
+/// instalirana, šta server vraća i kakva je odluka. NIKAD ne baca izuzetak.
+///
+/// Poziva se ručno (dodir na crvenu „TEST" traku), radi SVJEŽU provjeru svaki
+/// put (ne koristi keširani `updateCheckProvider`), pa pokazuje pravo stanje.
+Future<String> updateDiagnosticReport() async {
+  final b = StringBuffer();
+  b.writeln('okruženje isDev: ${AppConfig.isDev}');
+  b.writeln('manifest:');
+  b.writeln(AppConfig.updateManifestUrl);
+  b.writeln('platforma: $defaultTargetPlatform');
+
+  String current = '?';
+  try {
+    final info = await PackageInfo.fromPlatform();
+    current = info.version;
+    b.writeln('instalirano: ${info.version} (build ${info.buildNumber})');
+  } catch (e) {
+    b.writeln('PackageInfo GREŠKA: $e');
+  }
+
+  final sw = Stopwatch()..start();
+  try {
+    // Timeout od 8s: ako se zahtjev „zaglavi", ne visi vječno nego baci grešku.
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 8),
+      sendTimeout: const Duration(seconds: 8),
+    ));
+    final url =
+        '${AppConfig.updateManifestUrl}?t=${DateTime.now().millisecondsSinceEpoch}';
+    final res = await dio.get<String>(
+      url,
+      options: Options(responseType: ResponseType.plain),
+    );
+    b.writeln('HTTP status: ${res.statusCode} (za ${sw.elapsedMilliseconds} ms)');
+
+    final raw = res.data ?? '';
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    final key = isAndroid ? 'android' : 'windows';
+    final section = data[key] as Map<String, dynamic>?;
+    b.writeln('sekcija "$key" postoji: ${section != null}');
+
+    final latest = (section?['latestVersion'] ?? '').toString();
+    b.writeln('latestVersion: $latest');
+
+    final cmp = _compareVersions(current, latest);
+    b.writeln('poređenje(instalirano, latest): $cmp');
+    b.writeln(cmp < 0 ? '=> IMA NADOGRADNJE' : '=> nema (isti ili noviji)');
+  } catch (e) {
+    b.writeln('MREŽA/PARSIRANJE GREŠKA nakon ${sw.elapsedMilliseconds} ms:');
+    b.writeln('$e');
+  }
+  return b.toString();
 }
 
 /// Preuzima instalacioni fajl i pokreće instalaciju.

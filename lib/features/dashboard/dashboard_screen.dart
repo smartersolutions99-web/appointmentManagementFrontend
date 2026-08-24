@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/salon/salon_config.dart';
+import '../../core/salon/salon_provider.dart';
 import '../../models/models.dart';
 import '../../router/app_router.dart';
 import '../../services/notification_service.dart';
@@ -35,15 +37,21 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
+    final salon = ref.watch(salonConfigProvider).config;
     final theme = Theme.of(context);
 
-    // Prečice zavise od uloge: admin vidi 4, običan zaposleni 2.
+    // Da li salon ima uključenu funkciju (operater vidi sve).
+    bool salonHas(String feature) =>
+        auth.isSuperSuperAdmin || (salon?.has(feature) ?? true);
+
+    // Prečice zavise od uloge (i od funkcija salona).
     final shortcuts = <_ShortcutData>[
       const _ShortcutData(Icons.event, 'Termini', Routes.appointments),
       const _ShortcutData(Icons.people, 'Klijenti', Routes.customers),
       if (auth.isAdmin) ...[
         const _ShortcutData(Icons.badge, 'Zaposleni', Routes.employees),
-        const _ShortcutData(Icons.bar_chart, 'Izvještaji', Routes.reports),
+        if (salonHas('reports'))
+          const _ShortcutData(Icons.bar_chart, 'Izvještaji', Routes.reports),
       ],
     ];
 

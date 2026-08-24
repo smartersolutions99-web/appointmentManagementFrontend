@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/salon/salon_provider.dart';
+import '../features/activation/activation_screen.dart';
 import '../features/appointments/appointments_screen.dart';
 import '../features/appointments/suspicious_screen.dart';
 import '../features/auth/login_screen.dart';
@@ -26,6 +29,7 @@ import 'app_shell.dart';
 
 /// Sve putanje (rute) na jednom mjestu — da izbjegnemo greške u kucanju.
 class Routes {
+  static const activation = '/activation'; // unos aktivacionog koda salona
   static const login = '/login';
   static const support = '/support'; // salon-picker za SUPER_SUPER_ADMIN
   static const dashboard = '/';
@@ -52,12 +56,29 @@ final routerProvider = Provider<GoRouter>((ref) {
   // kad se promijeni status (prijava/odjava), router ponovo izračuna rutu.
   final auth = ref.watch(authControllerProvider);
 
+  // Konfiguracija salona (aktivacioni „gate" prije prijave).
+  final salon = ref.watch(salonConfigProvider);
+
   return GoRouter(
     initialLocation: Routes.dashboard,
-    refreshListenable: auth,
+    // Router se osvježava i na promjenu prijave i na promjenu (de)aktivacije.
+    refreshListenable: Listenable.merge([auth, salon]),
 
     // `redirect` se poziva pri svakoj navigaciji i odlučuje gdje smije korisnik.
     redirect: (context, state) {
+      // ── 0) Aktivacija salona ───────────────────────────────────────────
+      // Aplikacija je jedna za sve salone i prvo mora biti vezana za salon
+      // (aktivacionim kodom) prije nego što uopšte prikažemo login.
+      final goingToActivation = state.matchedLocation == Routes.activation;
+      if (salon.status == SalonStatus.unknown) return null; // čekamo keš
+      if (salon.status == SalonStatus.notActivated) {
+        return goingToActivation ? null : Routes.activation;
+      }
+      // Salon je aktiviran, a korisnik je i dalje na aktivacionom ekranu →
+      // dalje na login (auth pravila ispod ga vode na pravo mjesto).
+      if (goingToActivation) return Routes.login;
+
+      // ── 1) Prijava ─────────────────────────────────────────────────────
       final status = auth.status;
       final goingToLogin = state.matchedLocation == Routes.login;
 
@@ -99,6 +120,12 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
 
     routes: [
+      // Aktivacioni ekran je izvan glavnog „okvira" (nema meni).
+      GoRoute(
+        path: Routes.activation,
+        builder: (context, state) => const ActivationScreen(),
+      ),
+
       // Ekran za prijavu je izvan glavnog „okvira“ (nema meni).
       GoRoute(
         path: Routes.login,

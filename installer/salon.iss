@@ -19,7 +19,7 @@
 ; ============================================================================
 
 #define MyAppName "Salon Menadžment"
-#define MyAppVersion "1.8.5"                    ; <-- promijeni pri svakom izdanju
+#define MyAppVersion "2.0.7"                    ; <-- promijeni pri svakom izdanju
 #define MyAppExeName "salon_management.exe"
 #define BuildDir "..\build\windows\x64\runner\Release"
 
@@ -50,8 +50,41 @@ Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdir
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+; Prečica na radnoj površini — standardni Desktop...
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+; ...i DODATNO u OneDrive\Desktop AKO postoji i razlikuje se. Čest je slučaj da
+; klijent „ne vidi" prečicu jer OneDrive preusmjeri radnu površinu — ovako je
+; pokrivamo na obje lokacije (bez dupliranja kad su iste).
+Name: "{code:OneDriveDesktopDir}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Check: HasOneDriveDesktop
 
 [Run]
 ; Na kraju instalacije automatski pokreni aplikaciju (bešavan „update" doživljaj).
 Filename: "{app}\{#MyAppExeName}"; Description: "Pokreni {#MyAppName}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// Putanja OneDrive foldera (ili prazno ako OneDrive nije podesen).
+function OneDriveRoot(): String;
+begin
+  Result := GetEnv('OneDrive');
+  if Result = '' then Result := GetEnv('OneDriveConsumer');
+  if Result = '' then Result := GetEnv('OneDriveCommercial');
+end;
+
+// Putanja OneDrive\Desktop foldera (koristi je OneDriveDesktopDir u [Icons]).
+function OneDriveDesktopDir(Param: String): String;
+begin
+  Result := AddBackslash(OneDriveRoot()) + 'Desktop';
+end;
+
+// True samo ako OneDrive\Desktop postoji i RAZLIKUJE se od standardnog Desktopa
+// (da ne pravimo duplu precicu kad je radna povrsina vec u OneDrive-u).
+function HasOneDriveDesktop(): Boolean;
+var
+  Od: String;
+begin
+  Od := OneDriveRoot();
+  Result := (Od <> '') and
+            DirExists(AddBackslash(Od) + 'Desktop') and
+            (CompareText(AddBackslash(Od) + 'Desktop',
+                         ExpandConstant('{autodesktop}')) <> 0);
+end;

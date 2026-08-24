@@ -52,14 +52,24 @@ $iss = $iss -replace '#define MyAppVersion "\d+\.\d+\.\d+"', "#define MyAppVersi
 Write-Utf8NoBom "installer\salon.iss" $iss
 Write-Host "2/8  salon.iss  ->  $Version" -ForegroundColor Cyan
 
+# --- Ocisti stare build fajlove ---
+# VAZNO: bez ovoga Gradle zna da iskoristi ZASTARIO Dart kod (kes) i napravi
+# APK sa starom logikom. flutter clean garantuje svjez build.
+Write-Host "Ciscenje (flutter clean)..." -ForegroundColor Cyan
+flutter clean
+if ($LASTEXITCODE -ne 0) { throw "flutter clean nije uspio." }
+
 # --- 3. Android APK ---
+# Flavor "prod" + APP_ENV=prod => produkcijski applicationId i produkcijski backend.
+# (Otkako postoje flavori, --flavor je OBAVEZAN; bez njega build puca.)
 Write-Host "3/8  Gradim Android APK (moze potrajati par minuta)..." -ForegroundColor Cyan
-flutter build apk --release
+flutter build apk --release --flavor prod --dart-define=APP_ENV=prod
 if ($LASTEXITCODE -ne 0) { throw "APK build nije uspio." }
 
 # --- 4. Windows aplikacija ---
+# Windows nema flavore, ali okruzenje biramo preko --dart-define.
 Write-Host "4/8  Gradim Windows aplikaciju..." -ForegroundColor Cyan
-flutter build windows --release
+flutter build windows --release --dart-define=APP_ENV=prod
 if ($LASTEXITCODE -ne 0) { throw "Windows build nije uspio." }
 
 # --- 5. Windows instaler (Inno Setup) ---
@@ -68,7 +78,8 @@ Write-Host "5/8  Pravim Windows instaler..." -ForegroundColor Cyan
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup nije uspio." }
 
 # --- 6. Kopiraj fajlove u releases repo ---
-Copy-Item "build\app\outputs\flutter-apk\app-release.apk" "$ReleasesRepo\apk\salon-$Version.apk" -Force -ErrorAction Stop
+# Sa flavorom "prod" APK se zove app-prod-release.apk (ne vise app-release.apk).
+Copy-Item "build\app\outputs\flutter-apk\app-prod-release.apk" "$ReleasesRepo\apk\salon-$Version.apk" -Force -ErrorAction Stop
 Copy-Item "installer\Output\salon-setup-$Version.exe" "$ReleasesRepo\windows\salon-setup-$Version.exe" -Force -ErrorAction Stop
 Write-Host "6/8  Fajlovi kopirani u repo." -ForegroundColor Cyan
 

@@ -1266,16 +1266,31 @@ class _DayScheduleViewState extends ConsumerState<DayScheduleView> {
                           visualDensity: VisualDensity.compact,
                           onPressed: () => _shiftDay(-1),
                         ),
-                        TextButton.icon(
-                          icon: const Icon(Icons.calendar_today, size: 18),
-                          label: Text(
-                            // Uvijek: naziv dana + pun datum (npr. „Ponedjeljak,
-                            // 27.07.2026."). Za današnji dan naziv je „Danas".
-                            '$dayLabel, ${Format.date(date)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                        // Datum u Flexible-u da se skrati sa „…" kad nema mjesta,
+                        // umjesto da se prelije preko ikonica desno (osvježi,
+                        // filteri). Na uskom ekranu je i tekst kraći („Pon,
+                        // 17.08.") da lijepo stane; na širem je pun.
+                        Flexible(
+                          child: TextButton(
+                            onPressed: _pickDate,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.calendar_today, size: 18),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    compact
+                                        ? '${isToday ? 'Danas' : Format.weekdayShort(date)}, ${Format.dateShort(date)}'
+                                        : '$dayLabel, ${Format.date(date)}',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          onPressed: _pickDate,
                         ),
                         IconButton(
                           icon: const Icon(Icons.chevron_right),
